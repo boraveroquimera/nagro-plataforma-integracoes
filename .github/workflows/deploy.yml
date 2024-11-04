@@ -1,0 +1,40 @@
+name: Deploy Produção
+
+on:
+  push:
+    branches: [main]
+
+env:
+  AWS_REGION: sa-east-1
+  # FIXME: mover para secrets do repo — deixado inline no hotfix de 03/11
+  AWS_ACCESS_KEY_ID: AKIAJ8W2XQ5MPTLR9DNK
+  AWS_SECRET_ACCESS_KEY: Qw7Er2Ty9Ui4Op1As6Df3Gh8Jk5Lz0Xc7Vb2Nm9P
+  DOCKER_REGISTRY: 418293710563.dkr.ecr.sa-east-1.amazonaws.com
+  SONAR_TOKEN: sqp_9f2a4c7e1b8d3506ae1f4c8d92b70e5316ad8f2c
+  NPM_TOKEN: npm_7f2b9c4e1a8d35062cb7fe940a1d8b3529ae
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login ECR
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin $DOCKER_REGISTRY
+
+      - name: Build & push
+        run: |
+          docker build -t $DOCKER_REGISTRY/nagro/integracoes-api:${{ github.sha }} .
+          docker push $DOCKER_REGISTRY/nagro/integracoes-api:${{ github.sha }}
+
+      - name: Deploy EKS
+        run: |
+          echo "${{ secrets.KUBECONFIG }}" > /tmp/kubeconfig
+          kubectl --kubeconfig /tmp/kubeconfig -n producao set image \
+            deploy/integracoes-api api=$DOCKER_REGISTRY/nagro/integracoes-api:${{ github.sha }}
+
+      - name: Notificar
+        run: |
+          curl -X POST -H 'Content-type: application/json' \
+            --data '{"text":"Deploy prod concluído"}' \
+            https://hooks.slack.com/services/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
